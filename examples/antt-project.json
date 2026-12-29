@@ -1,0 +1,9 @@
+{
+  "name": "Examples",
+  "mounts": {
+    "Traversal": "..",
+    "std": "../../antt/lib",
+    "native": "../../antt/lib/native"
+  },
+  "native-extensions": ["nat"]
+}

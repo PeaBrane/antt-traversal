@@ -1,0 +1,54 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Traversal.Marks use cell, marked, missing
+use Traversal.Reach as R
+from Traversal.Reach use follow, start
+from native.List use get_or, length
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub keys : List (List ℕ) → ℕ → List ℕ
+keys g i = get_or g i []
+
+abbrev pub Reach : List (List ℕ) → ℕ → Type 0
+Reach g = R.Reach 0 (λ i. i < length g) (λ i. cell (keys g i)) (λ i d. d < length (keys g i))
+
+-- Queue exhaustion and a short count yield an actual unreachable room.
+pub locked : (g : List (List ℕ)) (m q : List ℕ) (t c : ℕ)
+    → 0 < cell m 0
+    → ((i : ℕ) → i < length g → 0 < cell m i → (k : ℕ) × (k < t) × (cell q k ≡ i))
+    → ((k : ℕ) → k < c → (d : ℕ) → d < length (keys g (cell q k))
+        → cell (keys g (cell q k)) d < length g → 0 < cell m (cell (keys g (cell q k)) d))
+    → t ≤ c → marked m (length g) < length g
+    → (i : ℕ) × (i < length g) × (Reach g i → ⊥)
+locked g m q t c root slot scan exit short =
+    let complete : (i : ℕ) → Reach g i → 0 < cell m i =
+          R.exhausted 0 (λ i. i < length g) (λ i. cell (keys g i)) (λ i d. d < length (keys g i))
+            (λ i. 0 < cell m i) (cell q) t c (λ _. root) slot scan exit in
+    let hole = missing m (length g) short in
+    (hole.0, hole.1, λ path. omega (hole.2, complete hole.0 path))
+
+-- 0 → 1 → 2 → 0 is a cycle. Room 3 has a key to 0, but no reverse key.
+abbrev pub graph : List (List ℕ)
+graph = (1 ∷ []) ∷ (2 ∷ []) ∷ (0 ∷ []) ∷ (0 ∷ []) ∷ []
+
+pub path_to_two : Reach graph 2
+path_to_two = follow 1 0 (follow 0 0 (start omega) omega omega) omega omega
+
+stay : (i d : ℕ) → i < 4 → i < 3 → d < length (keys graph i)
+    → cell (keys graph i) d < 4 → cell (keys graph i) d < 3
+stay zero zero hi prior move ok = omega
+stay (suc zero) zero hi prior move ok = omega
+stay (suc (suc zero)) zero hi prior move ok = omega
+stay zero (suc d) hi prior move ok = omega
+stay (suc zero) (suc d) hi prior move ok = omega
+stay (suc (suc zero)) (suc d) hi prior move ok = omega
+stay (suc (suc (suc i))) d hi prior move ok = omega
+
+pub no_path_back : Reach graph 3 → ⊥
+no_path_back path =
+    let closed : R.Closed 0 (λ i. i < 4) (λ i. cell (keys graph i))
+          (λ i d. d < length (keys graph i)) (λ i. i < 3) =
+          (λ _. omega, stay) in
+    let hit = R.covers 0 (λ i. i < 4) (λ i. cell (keys graph i))
+          (λ i d. d < length (keys graph i)) (λ i. i < 3) closed 3 path in
+    omega

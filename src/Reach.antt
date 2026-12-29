@@ -1,0 +1,41 @@
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from std.Path use subst, ◌≡◌
+
+-- A move can be an adjacency-list offset, a grid direction, or the target
+-- vertex itself. Check both that the move is allowed and that it lands inside.
+pub data Reach {V D : Type 0} (seed : V) (valid : V → Type 0)
+    (next : V → D → V) (edge : V → D → Type 0) : V → Type 0 where
+  start : valid seed → Reach seed valid next edge seed
+  follow : (i : V) (d : D) → Reach seed valid next edge i → edge i d
+      → valid (next i d) → Reach seed valid next edge (next i d)
+
+mod _ {V D : Type 0} (seed : V) (valid : V → Type 0)
+    (next : V → D → V) (edge : V → D → Type 0) where
+  pub inside : (i : V) → Reach seed valid next edge i → valid i
+  inside _ (start root) = root
+  inside _ (follow i d path move target) = target
+
+  abbrev pub Closed : (V → Type 0) → Type 0
+  Closed seen =
+      (valid seed → seen seed)
+      × ((i : V) (d : D) → valid i → seen i → edge i d → valid (next i d) → seen (next i d))
+
+  pub covers : (seen : V → Type 0) → Closed seen
+      → (i : V) → Reach seed valid next edge i → seen i
+  covers seen closed _ (start root) = closed.0 root
+  covers seen closed _ (follow i d path move target) =
+      closed.1 i d (inside i path) (covers seen closed i path) move target
+
+  -- The queue need not store ranks or even be a list. Every seen vertex
+  -- has some slot, and every slot below the cursor has had all moves scanned.
+  pub exhausted : (seen : V → Type 0) (queue : ℕ → V) (t c : ℕ)
+      → (valid seed → seen seed)
+      → ((i : V) → valid i → seen i → (k : ℕ) × (k < t) × (queue k ≡ i))
+      → ((k : ℕ) → k < c → (d : D) → edge (queue k) d
+          → valid (next (queue k) d) → seen (next (queue k) d))
+      → t ≤ c → (i : V) → Reach seed valid next edge i → seen i
+  exhausted seen queue t c root slot scan exit =
+      covers seen (root, λ i d ok found.
+        let k = slot i ok found in
+        subst (λ x. edge x d → valid (next x d) → seen (next x d)) k.2
+              (scan k.0 (omega k.1) d))

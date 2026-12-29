@@ -1,0 +1,40 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Traversal.Marks use cell, free_slot, mark_one, marked, marked_le, no_marks
+from native.List use get_or-set-ne, get_or-set_same, length, set
+from std.List use List
+from std.Path use ◌≡◌
+
+-- Positions in q are zero-based. A mark is one plus the position, so
+-- unmarked sites and the first enqueued site have different labels.
+abbrev pub indexed : List ℕ → List ℕ → ℕ → ℕ → Type 0
+indexed m q n t =
+    (marked m n ≡ t)
+    × ((k : ℕ) → k < t → (cell q k < n) × (cell m (cell q k) ≡ k + 1))
+    × ((i : ℕ) → i < n → 0 < cell m i → (cell m i ≤ t) × (cell q (cell m i - 1) ≡ i))
+
+pub empty_index : (m q : List ℕ) (n : ℕ)
+    → ((i : ℕ) → i < n → cell m i ≡ 0) → indexed m q n 0
+empty_index m q n clear =
+    (no_marks m n clear, λ k hk. absurd omega, λ i hi on. absurd (omega (clear i hi)))
+
+pub add_index : (m q : List ℕ) (n t j : ℕ)
+    → length m ≡ n
+    → length q ≡ n
+    → indexed m q n t
+    → j < n
+    → cell m j ≡ 0
+    → indexed (set m j (t + 1)) (set q t j) n (t + 1)
+add_index m q n t j lm lq before ok free =
+    let space : t < n = grind (free_slot m n j ok free) in
+    (grind (mark_one m n j (t + 1) omega free omega),
+      λ k hk. grind (before.1 k, get_or-set_same, get_or-set-ne),
+      λ i hi h. grind (before.2 i hi, get_or-set_same, get_or-set-ne))
+
+-- A scan may grow the queue. Count both pending and undiscovered sites.
+abbrev pub remaining : List ℕ → ℕ → ℕ → ℕ
+remaining m n c = (marked m n - c) + (n - marked m n)
+
+pub scan_decreases : (m m′ : List ℕ) (n c : ℕ)
+    → c < marked m n → marked m n ≤ marked m′ n
+    → remaining m′ n (c + 1) + 1 ≡ remaining m n c
+scan_decreases m m′ n c active grow = omega (marked_le m n, marked_le m′ n)

@@ -1,0 +1,26 @@
+name: Check proofs
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          path: antt-traversal
+          persist-credentials: false
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          repository: anthropics/rattle
+          ref: 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          path: upstream
+          persist-credentials: false
+      - name: Build the pinned proof checker
+        working-directory: upstream/antt
+        run: cargo build --release --locked -p antt
+      - name: Check the library and examples
+        run: |
+          ln -s upstream/antt antt
+          ./antt-traversal/check.sh
