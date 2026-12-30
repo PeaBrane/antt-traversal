@@ -1,0 +1,69 @@
+from Prim.Native.Nat use ℕ
+from Traversal.Connectivity use
+    Connected, Insert, Merge, Snapshot, Together, back, batch, chain, close, link, merge
+from Traversal.Reach use start
+from native.Bool use eqb
+from std.Bool use cond
+from std.Logic use eq-Equivalence, inl, inr
+from std.Path use refl, ◌≡◌
+
+-- A flattened label array represented by its lookup function. A merge
+-- relabels the entire class containing b, even if b is not itself a root.
+abbrev pub Same : (ℕ → ℕ) → ℕ → ℕ → Type 0
+Same f i j = f i ≡ f j
+
+abbrev pub paint : (ℕ → ℕ) → ℕ → ℕ → ℕ → ℕ
+paint f a b i = cond (eqb (f i) (f b)) (f a) (f i)
+
+pub paint_exact : (G : ℕ → ℕ → Type 0) (f : ℕ → ℕ) (a b : ℕ)
+    → Snapshot G (Same f)
+    → Snapshot (Insert G a b) (Same (paint f a b))
+paint_exact G f a b old x y =
+    let exact = merge G (Same f) old a b x y in
+    (λ p. grind only (exact.0 p),
+      λ same. let cases : Merge (Same f) a b x y = grind only same in exact.1 cases)
+
+abbrev pub Empty : ℕ → ℕ → Type 0
+Empty i j = ⊥
+
+empty_exact : Snapshot Empty (Same λ i. i)
+empty_exact x y = (close Empty ◌≡◌ eq-Equivalence (λ i j e. absurd e) x y, λ e. rw e (start tt))
+
+-- Blue has two nontrivial components {0,1} and {2,3}. The stored red
+-- bond points from 2 to 1, opposite the walk from seed 0 to vertex 3.
+abbrev pub Blue : ℕ → ℕ → Type 0
+Blue = Insert (Insert Empty 0 1) 2 3
+
+abbrev pub blue_ids : ℕ → ℕ
+blue_ids = paint (paint (λ i. i) 0 1) 2 3
+
+pub blue_exact : Snapshot Blue (Same blue_ids)
+blue_exact =
+    paint_exact (Insert Empty 0 1) (paint (λ i. i) 0 1) 2 3
+      (paint_exact Empty (λ i. i) 0 1 empty_exact)
+
+abbrev pub Red : ℕ → ℕ → Type 0
+Red i j = (i ≡ 2) × (j ≡ 1)
+
+pub grey_exact : Snapshot (Together Blue Red) (Same (paint blue_ids 2 1))
+grey_exact = paint_exact Blue blue_ids 2 1 blue_exact
+
+pub blue_separate : Connected Blue 0 3 → ⊥
+blue_separate p = omega ((blue_exact 0 3).0 p)
+
+pub grey_separate : Connected (Together Blue Red) 0 4 → ⊥
+grey_separate p = omega ((grey_exact 0 4).0 p)
+
+abbrev pub Compressed : ℕ → ℕ → Type 0
+Compressed = Together (Same blue_ids) Red
+
+pub compressed_walk : Connected Compressed 0 3
+compressed_walk = chain Compressed 0 1 3 (link Compressed 0 1 (inl refl)) (
+    chain Compressed 1 2 3 (back Compressed 2 1 (link Compressed 2 1 (inr (refl, refl))))
+      (link Compressed 2 3 (inl refl)))
+
+pub grey_walk : Connected (Together Blue Red) 0 3
+grey_walk = (batch Blue (Same blue_ids) blue_exact Red 0 3).1 compressed_walk
+
+pub grey_label : paint blue_ids 2 1 0 ≡ paint blue_ids 2 1 3
+grey_label = (grey_exact 0 3).0 grey_walk

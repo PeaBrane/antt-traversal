@@ -1,0 +1,128 @@
+from Traversal.Reach use Reach, covers, follow, start
+from std.Logic use Equivalence, inl, inr, ◌↔◌, ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+-- A bond need only be stored once. Use the vertex type to restrict the
+-- domain or put endpoint checks in G to leave invalid vertices isolated.
+mod _ {V : Type 0} where
+  abbrev pub Connected : (V → V → Type 0) → V → V → Type 0
+  Connected G x = Reach x (λ _. Unit {0}) (λ _ y. y) λ i j. G i j ⊎ G j i
+
+  abbrev pub Snapshot : (V → V → Type 0) → (V → V → Type 0) → Type 0
+  Snapshot G R = (x y : V) → Connected G x y ↔ R x y
+
+  abbrev pub Together : (V → V → Type 0) → (V → V → Type 0) → V → V → Type 0
+  Together G H i j = G i j ⊎ H i j
+
+  abbrev pub Insert : (V → V → Type 0) → V → V → V → V → Type 0
+  Insert G a b i j = G i j ⊎ ((i ≡ a) × (j ≡ b))
+
+  -- A path can be normalized to cross the inserted bond at most once.
+  abbrev pub Merge : (V → V → Type 0) → V → V → V → V → Type 0
+  Merge R a b x y = R x y ⊎ (R x a × R b y) ⊎ (R x b × R a y)
+
+mod _ {V : Type 0} (G : V → V → Type 0) where
+  pub link : (x y : V) → G x y → Connected G x y
+  link x y e = follow x y (start tt) (inl e) tt
+
+  pub chain : (x y z : V) → Connected G x y → Connected G y z → Connected G x z
+  chain x y z p =
+      covers y (λ _. Unit {0}) (λ _ j. j) (λ i j. G i j ⊎ G j i) (Connected G x)
+        (λ _. p, λ i j _ q e _. follow i j q e tt) z
+
+  pub back : (x y : V) → Connected G x y → Connected G y x
+  back x y =
+      covers x (λ _. Unit {0}) (λ _ j. j) (λ i j. G i j ⊎ G j i) (λ i. Connected G i x)
+        (λ _. start tt,
+          λ i j _ q e _.
+            chain j i x (follow j i (start tt) (elim e [ inl f ↦ inr f | inr f ↦ inl f ]) tt) q)
+        y
+
+  pub connected_equivalence : Equivalence (Connected G)
+  connected_equivalence = record { refl = λ _. start tt; symm = back; trans = chain }
+
+  -- To relate arbitrary paths, it suffices to transport each stored bond.
+  pub close : (R : V → V → Type 0)
+      → Equivalence R
+      → ((i j : V) → G i j → R i j)
+      → (x y : V) → Connected G x y
+      → R x y
+  close R eq move x =
+      covers x (λ _. Unit {0}) (λ _ j. j) (λ i j. G i j ⊎ G j i) (R x) (λ _. eq.refl x,
+          λ i j _ p e _.
+            eq.trans x i j p (elim e [ inl f ↦ move i j f | inr f ↦ eq.symm j i (move j i f) ]))
+
+mod _ {V : Type 0} (G : V → V → Type 0) where
+  pub lift : (H : V → V → Type 0)
+      → ((i j : V) → G i j → H i j)
+      → (x y : V) → Connected G x y
+      → Connected H x y
+  lift H include =
+      close G (Connected H) (connected_equivalence H) λ i j e. link H i j (include i j e)
+
+-- The middle two pieces cancel when each path crosses the bond.
+mod _ {V : Type 0} (R : V → V → Type 0) (eq : Equivalence R) (a b : V) where
+  reverse_merge : (x y : V) → Merge R a b x y → Merge R a b y x
+  reverse_merge x y (inl p) = inl (eq.symm x y p)
+  reverse_merge x y (inr (inl p)) = inr (inr (eq.symm b y p.1, eq.symm x a p.0))
+  reverse_merge x y (inr (inr p)) = inr (inl (eq.symm a y p.1, eq.symm x b p.0))
+
+  join_merge : (x y z : V) → Merge R a b x y → Merge R a b y z → Merge R a b x z
+  join_merge x y z (inl p) (inl q) = inl (eq.trans x y z p q)
+  join_merge x y z (inl p) (inr (inl q)) = inr (inl (eq.trans x y a p q.0, q.1))
+  join_merge x y z (inl p) (inr (inr q)) = inr (inr (eq.trans x y b p q.0, q.1))
+  join_merge x y z (inr (inl p)) (inl q) = inr (inl (p.0, eq.trans b y z p.1 q))
+  join_merge x y z (inr (inr p)) (inl q) = inr (inr (p.0, eq.trans a y z p.1 q))
+  join_merge x y z (inr (inl p)) (inr (inl q)) = inr (inl (p.0, q.1))
+  join_merge x y z (inr (inr p)) (inr (inr q)) = inr (inr (p.0, q.1))
+  join_merge x y z (inr (inl p)) (inr (inr q)) = inl (eq.trans x a z p.0 q.1)
+  join_merge x y z (inr (inr p)) (inr (inl q)) = inl (eq.trans x b z p.0 q.1)
+
+  pub merge_equivalence : Equivalence (Merge R a b)
+  merge_equivalence = record {
+    refl = λ x. inl (eq.refl x);
+    symm = reverse_merge;
+    trans = join_merge;
+  }
+
+mod _ {V : Type 0} (G R : V → V → Type 0) (old : Snapshot G R) where
+  old_equivalence : Equivalence R
+  old_equivalence = record {
+    refl = λ x. (old x x).0 (start tt);
+    symm = λ x y p. (old y x).0 (back G x y ((old x y).1 p));
+    trans = λ x y z p q. (old x z).0 (chain G x y z ((old x y).1 p) ((old y z).1 q));
+  }
+
+  -- Extend an exact snapshot by an arbitrary batch H. A path using a
+  -- snapshot hop can always be expanded back into real bonds.
+  pub batch : (H : V → V → Type 0) → Snapshot (Together G H) (Connected (Together R H))
+  batch H x y =
+      (lift (Together G H) (Together R H)
+          (λ i j e. elim e [ inl f ↦ inl ((old i j).0 (link G i j f)) | inr f ↦ inr f ]) x y,
+        close (Together R H) (Connected (Together G H)) (connected_equivalence (Together G H))
+          (λ i j e. elim e [
+            | inl p ↦ lift G (Together G H) (λ _ _ f. inl f) i j ((old i j).1 p)
+            | inr f ↦ link (Together G H) i j (inr f)
+          ])
+          x y)
+
+  -- No premise that a and b are distinct or previously disconnected.
+  pub merge : (a b : V) → Snapshot (Insert G a b) (Merge R a b)
+  merge a b x y =
+      let H = Insert G a b in
+      let keep : (i j : V) → R i j → Connected H i j =
+        λ i j p. lift G H (λ _ _ f. inl f) i j ((old i j).1 p) in
+      let bond = link H a b (inr (refl, refl)) in
+      (close H (Merge R a b) (merge_equivalence R old_equivalence a b)
+          (λ i j e. elim e [
+            | inl f ↦ inl ((old i j).0 (link G i j f))
+            | inr d ↦ rw (d.0, d.1) (inr (inl (old_equivalence.refl a, old_equivalence.refl b)))
+          ])
+          x y,
+        λ p. elim p [
+          | inl q ↦ keep x y q
+          | inr branches ↦ elim branches [
+            | inl q ↦ chain H x a y (keep x a q.0) (chain H a b y bond (keep b y q.1))
+            | inr q ↦ chain H x b y (keep x b q.0) (chain H b a y (back H a b bond) (keep a y q.1))
+          ]
+        ])

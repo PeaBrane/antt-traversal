@@ -19,10 +19,10 @@ work=$(mktemp -d .negative.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
 
 reject() {
-    local file=$1 edit=$2 goal=$3 status=0
+    local file=$1 edit=$2 goal=$3 error=${4:-TypeMismatch} status=0
     sed "$edit" "$file" > "$work/src/${file##*/}"
     check "$work/src" > "$work/log" 2>&1 || status=$?
-    if [[ $status != 1 ]] || ! grep -Fq "TypeMismatch: in \`$goal\`:" "$work/log"; then
+    if [[ $status != 1 ]] || ! grep -Fq "$error: in \`$goal\`:" "$work/log"; then
         cat "$work/log" >&2
         echo "Expected a proof failure at $goal, got exit $status" >&2
         exit 1
@@ -35,4 +35,6 @@ cp -R examples/src examples/antt-project.json "$work/"
 check "$work/src"
 reject examples/src/Queue.antt 's/cell after 0 ≡ 2/cell after 0 ≡ 1/' second_rank
 reject examples/src/Rooms.antt 's/Reach graph 2$/Reach graph 3/' path_to_two
+reject examples/src/Connectivity.antt 's/eqb (f i) (f b)/eqb (f i) b/' paint_exact NoProofFound
+reject examples/src/Connectivity.antt 's/≡ paint blue_ids 2 1 3$/≡ paint blue_ids 2 1 4/' grey_label
 check "$work/src"

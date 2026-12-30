@@ -5,7 +5,7 @@ even when the queue grows, and that an exhausted search has seen every
 reachable vertex. The library uses [AnTT](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/antt)
 with native natural numbers and declares no axioms.
 
-## Two worked examples
+## Worked examples
 
 [Queue](examples/src/Queue.antt) starts with site 2 in a three-site queue.
 Scanning it discovers sites 0 and 1. The pending count **grows from one to
@@ -19,8 +19,22 @@ that 3 is unreachable. Its `locked` theorem works for any adjacency list.
 Once the queue is exhausted, a short mark count yields both a missing
 index and a proof that no path reaches it.
 
+[Connectivity](examples/src/Connectivity.antt) builds components from
+isolated vertices by merging the labels of both endpoints. The example
+then adds a red bond between two blue components. A walk in the smaller
+description lifts to a walk in the combined graph. One endpoint has
+label 0 but index 1, so comparing labels against that index would miss
+the merge. Site 4 stays separate.
+
 ## Choose a module
 
+- [Connectivity](src/Connectivity.antt) treats bonds as undirected.
+  Supply a `Snapshot` proving both directions of the old connectivity
+  relation. `merge` characterizes an inserted edge by the old relation
+  and the two ways to cross the edge. `batch` lets any additional edge
+  relation act on the old snapshot with the same connected pairs as
+  the original graph. This preserves neither distances nor a choice of
+  representatives. It does not handle deletions or verify array writes.
 - [Marks](src/Marks.antt) counts nonzero labels in a prefix. `free_slot`
   gives a strict capacity bound from a zero label. `missing` gives a
   witness in the other direction. `mark_one` handles a fresh write both
@@ -56,8 +70,9 @@ Set `ANTT` to the absolute path of an existing checker from the pinned
 revision to reuse it. The [CI check](.github/workflows/check.yml) runs
 this same script with the proof cache disabled. It checks the library
 and [external client](examples/antt-project.json), requires AnTT to
-reject a wrong rank at `second_rank` and a path to the wrong room at
-`path_to_two` in a temporary copy, then checks the restored copy.
+reject a wrong rank at `second_rank`, a path to the wrong room at
+`path_to_two`, a faulty relabeling at `paint_exact` and a false connection
+at `grey_label` in a temporary copy, then checks the restored copy.
 
 ## Use from another project
 
